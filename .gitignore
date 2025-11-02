@@ -1,0 +1,17 @@
+# Python virtual environment
+venv/
+
+# Environment variables (NEVER commit secrets)
+.env
+
+# Model & cache files
+*.joblib
+*.joblib.gz
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS-specific files
+.DS_Store
+Thumbs.db

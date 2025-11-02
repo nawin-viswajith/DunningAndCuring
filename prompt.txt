@@ -1,0 +1,144 @@
+i am about to work on an end-to-end b2b or b2c level project for a network service provider that will be given to a client who will implement the same in their company. 
+
+This project is about dunning and curing system where the customers can be:
+1. regular users (prepaid and postpaid)
+2. corporate employee (only postpaid)
+
+Firstly, lets start with database(only MySQL) schema as our sprint 0 as this should be carefully crafted which will be complex for the project of ours.
+
+The database can be as follows (open to suggestions from your side - db and table should kept professional and not ncessarily the same as i kept)
+-- 1. Plan Classification: The top-level type (Prepaid, Postpaid, etc.)
+CREATE TABLE PlanClassification (
+    classification_id INT AUTO_INCREMENT PRIMARY KEY,
+    classification_name ENUM('Prepaid', 'Postpaid', 'Corporate') NOT NULL UNIQUE
+);
+
+-- 2. Plan Category: The marketing category (Unlimited, Data, Roaming, etc.)
+CREATE TABLE PlanCategory (
+    category_id INT AUTO_INCREMENT PRIMARY KEY,
+    category_name VARCHAR(100) NOT NULL UNIQUE,
+    description TEXT
+);
+
+-- 3. Perks: Master list of all "freebies" (OTT, Music, etc.)
+CREATE TABLE Perks (
+    perk_id INT AUTO_INCREMENT PRIMARY KEY,
+    perk_name VARCHAR(255) NOT NULL UNIQUE,
+    perk_type ENUM('OTT', 'Music', 'Data', 'Utility', 'Other') NOT NULL,
+    description TEXT
+);
+
+-- 4. Plans: The core table for all available service plans
+CREATE TABLE Plans (
+    plan_id INT AUTO_INCREMENT PRIMARY KEY,
+    classification_id INT NOT NULL,
+    category_id INT NOT NULL,
+    plan_name VARCHAR(255) NOT NULL,
+    description TEXT,
+    price DECIMAL(10, 2) NOT NULL COMMENT 'Base price of the plan',
+    validity_days INT NOT NULL,
+    
+    -- Core Data Benefits
+    daily_data_gb DECIMAL(6, 2) NULL,
+    data_quota_gb DECIMAL(6, 2) NULL COMMENT 'Total bulk data for the plan',
+    post_fup_speed_kbps INT NULL,
+    
+    -- Core Voice Benefits
+    voice_type ENUM('Unlimited', 'Fixed') DEFAULT 'Unlimited',
+    voice_minutes INT NULL,
+    
+    -- Core SMS Benefits
+    daily_sms INT NULL,
+    total_sms INT NULL,
+    
+    -- Family Plan Fields
+    is_family_plan BOOLEAN DEFAULT FALSE,
+    max_members INT NULL COMMENT 'Total number of members allowed (incl. primary)',
+    add_on_member_price DECIMAL(10, 2) NULL COMMENT 'Price per additional member, if any',
+    data_sharing_model ENUM('Pooled', 'PerMember', 'PrimaryOnly') NULL COMMENT 'How data is shared in a family plan',
+
+    -- Status
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (classification_id) REFERENCES PlanClassification(classification_id),
+    FOREIGN KEY (category_id) REFERENCES PlanCategory(category_id)
+);
+
+-- 5. Plan-Perks Mapping (Junction Table)
+CREATE TABLE PlanPerksMapping (
+    mapping_id INT AUTO_INCREMENT PRIMARY KEY,
+    plan_id INT NOT NULL,
+    perk_id INT NOT NULL,
+    perk_validity_description VARCHAR(255) COMMENT 'e.g., 3 Months, 1 Year, Same as plan',
+    applies_to ENUM('PrimaryOnly', 'AllMembers') DEFAULT 'PrimaryOnly' COMMENT 'Specifies if perk is for all family members',
+    
+    FOREIGN KEY (plan_id) REFERENCES Plans(plan_id) ON DELETE CASCADE,
+    FOREIGN KEY (perk_id) REFERENCES Perks(perk_id) ON DELETE CASCADE,
+    UNIQUE(plan_id, perk_id)
+);
+
+-- 6. Users: Master list of all customers (Updated with your suggestions)
+CREATE TABLE Users (
+    user_id VARCHAR(36) PRIMARY KEY COMMENT 'Primary Key, can be a UUID. Replaces customer_id.',
+    name VARCHAR(255) NOT NULL,
+    phone_number VARCHAR(20) NOT NULL UNIQUE COMMENT 'Replaces mobileNumber, VARCHAR is safer for country codes/leading 0s.',
+    email_id VARCHAR(255) NOT NULL UNIQUE COMMENT 'Replaces emailID.',
+    
+    aadhaar_number VARCHAR(12) UNIQUE NULL COMMENT 'Stores 12-digit number as string. MUST be encrypted in production.',
+    
+    -- For Corporate plans
+    corporate_account_id VARCHAR(36) NULL COMMENT 'Links to a primary corporate user/account (self-join)',
+    
+    last_login_date DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'This serves as the joinDate.',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (corporate_account_id) REFERENCES Users(user_id)
+);
+
+-- 7. User Subscriptions: Tracks the primary subscription purchase
+CREATE TABLE UserSubscriptions (
+    subscription_id INT AUTO_INCREMENT PRIMARY KEY,
+    primary_user_id VARCHAR(36) NOT NULL COMMENT 'The user who purchased the plan. Foreign key to Users table.',
+    plan_id INT NOT NULL,
+    activation_date DATETIME NOT NULL,
+    expiry_date DATETIME NOT NULL COMMENT 'For prepaid, this is fixed. For postpaid, this is the end of the billing cycle.',
+    is_active BOOLEAN DEFAULT TRUE,
+    
+    FOREIGN KEY (primary_user_id) REFERENCES Users(user_id),
+    FOREIGN KEY (plan_id) REFERENCES Plans(plan_id)
+);
+
+-- 8. Family Plan Members: Links users to an active family subscription
+CREATE TABLE FamilyPlanMembers (
+    member_id INT AUTO_INCREMENT PRIMARY KEY,
+    subscription_id INT NOT NULL COMMENT 'The subscription this member belongs to',
+    user_id VARCHAR(36) NOT NULL COMMENT 'The user ID of the family member. Foreign key to Users table.',
+    role ENUM('Primary', 'AddOn') NOT NULL,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    is_active BOOLEAN DEFAULT TRUE,
+    
+    FOREIGN KEY (subscription_id) REFERENCES UserSubscriptions(subscription_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES Users(user_id),
+    UNIQUE(subscription_id, user_id)
+);
+
+-- 9. Usage Data: Tracks consumption per user, per subscription
+CREATE TABLE UsageData (
+    usage_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    subscription_id INT NOT NULL COMMENT 'The master subscription',
+    user_id VARCHAR(36) NOT NULL COMMENT 'The specific user (primary or add-on) consuming resources. Foreign key to Users table.',
+    usage_date DATE NOT NULL,
+    data_used_mb DECIMAL(10, 2) DEFAULT 0.0,
+    voice_seconds_used INT DEFAULT 0,
+    sms_used INT DEFAULT 0,
+    
+    FOREIGN KEY (subscription_id) REFERENCES UserSubscriptions(subscription_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES Users(user_id),
+    UNIQUE(subscription_id, user_id, usage_date)
+);
+
+Data for these tables will be generated using faker with a vision that the data should look like real data that is existing over 3+ years. it should be diverse so that we can find the RFM value of each customer.
+
+Once done, we will be starting with dunning and curing problem for which i will share the process once this sprint 0 is done. 
