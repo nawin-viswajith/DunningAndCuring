@@ -1,0 +1,15 @@
+sqlalchemy
+pymysql
+faker
+numpy
+pandas
+tqdm
+python-dotenv
+python-dateutil
+apscheduler
+scikit-learn
+joblib
+matplotlib
+requests
+cryptography
+psutil
